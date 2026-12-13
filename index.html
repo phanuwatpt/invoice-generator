@@ -1,0 +1,2598 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Thai Invoice Studio — ระบบออกใบแจ้งหนี้</title>
+  <link rel="icon" type="image/png" href="assets/images/favicon.png">
+
+  <!-- Google Fonts: Jost (English & Numbers) + IBM Plex Sans Thai (Thai) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=Jost:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+    crossorigin="anonymous"
+  />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Jost"', '"IBM Plex Sans Thai"', 'sans-serif'],
+            display: ['"Jost"', '"IBM Plex Sans Thai"', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Libraries: html-to-image (primary native renderer), html2canvas (fallback), jsPDF, Lucide Icons, Google Identity Services -->
+  <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+
+  <style>
+    /* กำหนดฟอนต์หลักผสม: Jost สำหรับอังกฤษ/ตัวเลข และ IBM Plex Sans Thai สำหรับภาษาไทย */
+    html, body {
+      font-family: 'Jost', 'IBM Plex Sans Thai', sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    /* ขนาดกระดาษ A4 มาตรฐานที่ 96 DPI (210mm x 297mm) */
+    .a4-paper {
+      width: 794px;
+      min-height: 1123px;
+      background-color: #ffffff;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+
+    /* ปรับแถบเลื่อนให้เรียบร้อย */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background-color: rgba(148, 163, 184, 0.45);
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background-color: rgba(100, 116, 139, 0.65);
+    }
+
+    /* ซ่อนลูกศรขึ้นลงของช่องตัวเลข */
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      opacity: 0.5;
+    }
+
+    /* ตั้งค่าสำหรับการสั่งพิมพ์ตรงจากเบราว์เซอร์ */
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+
+    @media print {
+      body {
+        background: #ffffff !important;
+        overflow: visible !important;
+        height: auto !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      #app-main {
+        display: block !important;
+        height: auto !important;
+        overflow: visible !important;
+        padding: 0 !important;
+      }
+      #preview-pane {
+        display: block !important;
+        width: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        background: #ffffff !important;
+        overflow: visible !important;
+      }
+      #preview-viewport {
+        padding: 0 !important;
+        overflow: visible !important;
+        display: block !important;
+      }
+      #preview-scale-wrapper {
+        transform: none !important;
+        width: 210mm !important;
+        height: auto !important;
+        margin: 0 auto !important;
+      }
+      #invoice-paper {
+        width: 210mm !important;
+        min-height: 297mm !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        margin: 0 !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen flex flex-col overflow-hidden">
+
+  <!-- =========================================================================
+       TOP NAVIGATION BAR
+       ========================================================================= -->
+  <header class="no-print bg-white border-b border-slate-200 px-3 sm:px-5 py-2.5 flex items-center justify-between gap-2 shrink-0 z-30 shadow-xs">
+    <!-- Brand -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-9 h-9 rounded-xl bg-slate-900 text-white flex items-center justify-center shrink-0 shadow-sm">
+        <i data-lucide="file-text" class="w-5 h-5"></i>
+      </div>
+      <div class="min-w-0">
+        <h1 class="text-sm sm:text-base font-bold text-slate-900 tracking-tight truncate leading-tight">
+          Invoice Studio
+        </h1>
+        <p class="text-[11px] text-slate-500 truncate hidden sm:block">
+          ระบบออกใบแจ้งหนี้
+        </p>
+      </div>
+    </div>
+
+    <!-- Action Toolbar -->
+    <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+      <!-- New Invoice -->
+      <button
+        type="button"
+        onclick="confirmNewInvoice()"
+        class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition"
+        title="สร้างใบแจ้งหนี้ฉบับใหม่"
+      >
+        <i data-lucide="file-plus-2" class="w-4 h-4 text-slate-600"></i>
+        <span class="hidden xl:inline">สร้างใหม่</span>
+      </button>
+
+      <!-- History Modal -->
+      <button
+        type="button"
+        onclick="openHistoryModal()"
+        class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition relative"
+        title="ดูประวัติใบแจ้งหนี้เก่า"
+      >
+        <i data-lucide="history" class="w-4 h-4 text-indigo-600"></i>
+        <span class="hidden md:inline">ประวัติ</span>
+        <span id="history-count-badge" class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold flex items-center justify-center">0</span>
+      </button>
+
+      <!-- Google Drive Connect -->
+      <button
+        type="button"
+        onclick="openModal('drive-modal')"
+        id="drive-status-badge"
+        class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition"
+        title="เชื่อมต่อจัดเก็บใน Google Drive"
+      >
+        <span id="drive-status-dot" class="w-2 h-2 rounded-full bg-slate-300 shrink-0"></span>
+        <i data-lucide="hard-drive" class="w-4 h-4 text-emerald-600"></i>
+        <span id="drive-status-text" class="hidden xl:inline">Google Drive</span>
+      </button>
+
+      <div class="h-6 w-px bg-slate-200 hidden sm:block mx-0.5"></div>
+
+      <!-- Save Button -->
+      <button
+        type="button"
+        onclick="saveCurrentInvoice()"
+        class="flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-medium shadow-sm transition"
+        title="บันทึกประวัติใบแจ้งหนี้ (และซิงค์ขึ้น Google Drive หากเชื่อมต่อแล้ว)"
+      >
+        <i data-lucide="save" class="w-4 h-4"></i>
+        <span class="hidden sm:inline">บันทึก</span>
+      </button>
+
+      <!-- Import JSON -->
+      <input type="file" id="json-import-input" accept=".json,application/json" class="hidden" onchange="importInvoiceJson(event)" />
+      <button
+        type="button"
+        onclick="document.getElementById('json-import-input').click()"
+        class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition"
+        title="เปิดไฟล์ .json เพื่อแก้ไข"
+      >
+        <i data-lucide="file-up" class="w-4 h-4 text-amber-600"></i>
+        <span class="hidden lg:inline">เปิด JSON</span>
+      </button>
+
+      <!-- Export JSON -->
+      <button
+        type="button"
+        onclick="exportInvoiceJson()"
+        class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs sm:text-sm font-medium shadow-sm transition"
+        title="ดาวน์โหลดไฟล์ข้อมูล .json"
+      >
+        <i data-lucide="file-code-2" class="w-4 h-4"></i>
+        <span class="hidden lg:inline">JSON</span>
+      </button>
+
+      <!-- Export PNG -->
+      <button
+        type="button"
+        onclick="exportInvoice('png')"
+        class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-medium shadow-sm transition"
+        title="บันทึกเป็นไฟล์ภาพ PNG ความละเอียดสูง"
+      >
+        <i data-lucide="image" class="w-4 h-4"></i>
+        <span class="hidden sm:inline">PNG</span>
+      </button>
+
+      <!-- Export PDF -->
+      <button
+        type="button"
+        onclick="exportInvoice('pdf')"
+        class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-medium shadow-sm transition"
+        title="บันทึกเป็นไฟล์ PDF ขนาด A4"
+      >
+        <i data-lucide="file-down" class="w-4 h-4"></i>
+        <span class="hidden sm:inline">PDF</span>
+      </button>
+
+      <!-- Print -->
+      <button
+        type="button"
+        onclick="window.print()"
+        class="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-sm transition"
+        title="สั่งพิมพ์เอกสาร A4"
+      >
+        <i data-lucide="printer" class="w-4 h-4"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- =========================================================================
+       MOBILE TAB SWITCHER
+       ========================================================================= -->
+  <div class="no-print lg:hidden bg-white border-b border-slate-200 px-4 py-2 flex gap-2 shrink-0">
+    <button
+      type="button"
+      id="mobile-tab-edit"
+      onclick="switchMobileTab('edit')"
+      class="flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-slate-900 text-white transition"
+    >
+      <i data-lucide="pen-line" class="w-3.5 h-3.5"></i>
+      แก้ไขข้อมูล
+    </button>
+    <button
+      type="button"
+      id="mobile-tab-preview"
+      onclick="switchMobileTab('preview')"
+      class="flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-slate-100 text-slate-600 transition"
+    >
+      <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+      ดูตัวอย่างเอกสาร (A4)
+    </button>
+  </div>
+
+  <!-- =========================================================================
+       MAIN WORKSPACE (LEFT: EDITOR FORM | RIGHT: LIVE A4 PREVIEW)
+       ========================================================================= -->
+  <main id="app-main" class="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+
+    <!-- LEFT PANE: EDITOR FORM -->
+    <section id="editor-pane" class="no-print w-full lg:w-[460px] xl:w-[500px] shrink-0 bg-slate-50 border-r border-slate-200 overflow-y-auto custom-scroll p-4 sm:p-5 space-y-5">
+
+      <!-- 1. Theme Color & Logo -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-4">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+            <i data-lucide="palette" class="w-4 h-4 text-indigo-600"></i>
+            สีธีมเอกสารและโลโก้
+          </h2>
+          <button
+            type="button"
+            onclick="saveDefaultsToLocal()"
+            class="text-[11px] font-medium text-indigo-600 hover:text-indigo-700 hover:underline flex items-center gap-1"
+            title="บันทึกข้อมูลผู้ขาย โลโก้ ช่องทางชำระเงิน และสีธีมเป็นค่าเริ่มต้น"
+          >
+            <i data-lucide="bookmark-check" class="w-3.5 h-3.5"></i>
+            จำค่านี้ไว้ใช้ครั้งถัดไป
+          </button>
+        </div>
+
+        <!-- 8 Preset Colors + Custom Color Picker -->
+        <div>
+          <label class="block text-xs font-medium text-slate-500 mb-2">สีหลักของเอกสาร</label>
+          <div class="flex items-center flex-wrap gap-2" id="theme-swatches">
+            <button type="button" data-color="#1e293b" onclick="setAccentColor('#1e293b')" class="w-7 h-7 rounded-full bg-[#1e293b] transition hover:scale-110" title="Slate Dark"></button>
+            <button type="button" data-color="#4338ca" onclick="setAccentColor('#4338ca')" class="w-7 h-7 rounded-full bg-[#4338ca] transition hover:scale-110" title="Indigo"></button>
+            <button type="button" data-color="#0369a1" onclick="setAccentColor('#0369a1')" class="w-7 h-7 rounded-full bg-[#0369a1] transition hover:scale-110" title="Ocean Blue"></button>
+            <button type="button" data-color="#0f766e" onclick="setAccentColor('#0f766e')" class="w-7 h-7 rounded-full bg-[#0f766e] transition hover:scale-110" title="Teal"></button>
+            <button type="button" data-color="#047857" onclick="setAccentColor('#047857')" class="w-7 h-7 rounded-full bg-[#047857] transition hover:scale-110" title="Emerald"></button>
+            <button type="button" data-color="#7e22ce" onclick="setAccentColor('#7e22ce')" class="w-7 h-7 rounded-full bg-[#7e22ce] transition hover:scale-110" title="Purple"></button>
+            <button type="button" data-color="#be123c" onclick="setAccentColor('#be123c')" class="w-7 h-7 rounded-full bg-[#be123c] transition hover:scale-110" title="Rose"></button>
+            <button type="button" data-color="#b45309" onclick="setAccentColor('#b45309')" class="w-7 h-7 rounded-full bg-[#b45309] transition hover:scale-110" title="Amber"></button>
+
+            <!-- Custom Color Picker -->
+            <label class="flex items-center gap-1.5 pl-2 pr-2.5 py-1 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 cursor-pointer transition text-xs text-slate-700 font-medium">
+              <input
+                type="color"
+                id="custom-color-input"
+                value="#be123c"
+                oninput="setAccentColor(this.value)"
+                class="w-4 h-4 rounded-full border-0 p-0 bg-transparent cursor-pointer"
+              />
+              <span>เลือกสีเอง</span>
+              <span id="custom-color-hex" class="text-[11px] font-mono text-slate-500 uppercase">#BE123C</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Logo Upload -->
+        <div class="flex items-center gap-3 pt-2 border-t border-slate-100">
+          <div class="w-14 h-14 rounded-xl border border-dashed border-slate-300 bg-slate-50 flex items-center justify-center overflow-hidden shrink-0">
+            <img id="logo-preview-thumb" src="" alt="Logo Preview" class="hidden w-full h-full object-contain p-1" />
+            <i id="logo-placeholder-icon" data-lucide="image-plus" class="w-5 h-5 text-slate-400"></i>
+          </div>
+          <div class="flex-1 min-w-0">
+            <p class="text-xs font-medium text-slate-700">โลโก้บริษัท / แบรนด์ (ไม่บังคับ)</p>
+            <p class="text-[11px] text-slate-400">รองรับไฟล์ PNG, JPG, SVG แนะนำพื้นหลังโปร่งใส</p>
+            <div class="flex items-center gap-2 mt-1.5">
+              <input type="file" id="logo-upload-input" accept="image/*" class="hidden" onchange="handleLogoUpload(event)" />
+              <button
+                type="button"
+                onclick="document.getElementById('logo-upload-input').click()"
+                class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-medium transition"
+              >
+                อัปโหลดโลโก้
+              </button>
+              <button
+                type="button"
+                id="remove-logo-btn"
+                onclick="removeLogo()"
+                class="hidden px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-medium transition"
+              >
+                ลบโลโก้
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Document Details -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+            <i data-lucide="hash" class="w-4 h-4 text-indigo-600"></i>
+            ข้อมูลเอกสาร
+          </h2>
+          <button
+            type="button"
+            onclick="regenerateDocNumber()"
+            class="text-[11px] font-medium text-slate-500 hover:text-indigo-600 flex items-center gap-1"
+          >
+            <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+            สุ่มเลขที่ใหม่
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label for="in-doc-number" class="block text-xs font-medium text-slate-600 mb-1">เลขที่เอกสาร</label>
+            <input
+              type="text"
+              id="in-doc-number"
+              oninput="handleFormChange()"
+              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+              placeholder="INV-202612-001"
+            />
+          </div>
+          <div>
+            <label for="in-doc-date" class="block text-xs font-medium text-slate-600 mb-1">วันที่ออกเอกสาร</label>
+            <input
+              type="date"
+              id="in-doc-date"
+              oninput="handleFormChange()"
+              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+            />
+          </div>
+          <div>
+            <label for="in-doc-due-date" class="block text-xs font-medium text-slate-600 mb-1">ครบกำหนดชำระ</label>
+            <input
+              type="date"
+              id="in-doc-due-date"
+              oninput="handleFormChange()"
+              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Issuer Information -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
+        <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+          <i data-lucide="building-2" class="w-4 h-4 text-indigo-600"></i>
+          ข้อมูลผู้ออกเอกสาร (ผู้ขาย)
+        </h2>
+
+        <div>
+          <label for="in-issuer-name" class="block text-xs font-medium text-slate-600 mb-1">ชื่อบริษัท / ชื่อผู้ขาย</label>
+          <input
+            type="text"
+            id="in-issuer-name"
+            oninput="handleFormChange()"
+            class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+            placeholder="เช่น บริษัท ครีเอทีฟ สตูดิโอ จำกัด"
+          />
+        </div>
+
+        <div>
+          <label for="in-issuer-address" class="block text-xs font-medium text-slate-600 mb-1">ที่อยู่</label>
+          <textarea
+            id="in-issuer-address"
+            rows="2"
+            oninput="handleFormChange()"
+            class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none resize-y"
+            placeholder="เลขที่ อาคาร ถนน แขวง เขต จังหวัด รหัสไปรษณีย์"
+          ></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="in-issuer-tax" class="block text-xs font-medium text-slate-600 mb-1">เลขประจำตัวผู้เสียภาษี</label>
+            <input
+              type="text"
+              id="in-issuer-tax"
+              oninput="handleFormChange()"
+              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+              placeholder="0105560012345"
+            />
+          </div>
+          <div>
+            <label for="in-issuer-contact" class="block text-xs font-medium text-slate-600 mb-1">ช่องทางติดต่อ</label>
+            <input
+              type="text"
+              id="in-issuer-contact"
+              oninput="handleFormChange()"
+              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+              placeholder="02-123-4567 | hello@example.com"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. Client Information -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
+        <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+          <i data-lucide="user-round" class="w-4 h-4 text-indigo-600"></i>
+          ข้อมูลลูกค้า (Bill To)
+        </h2>
+
+        <div>
+          <label for="in-client-name" class="block text-xs font-medium text-slate-600 mb-1">ชื่อบริษัท / ชื่อลูกค้า</label>
+          <input
+            type="text"
+            id="in-client-name"
+            oninput="handleFormChange()"
+            class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+            placeholder="เช่น บริษัท ตัวอย่างลูกค้า จำกัด (สำนักงานใหญ่)"
+          />
+        </div>
+
+        <div>
+          <label for="in-client-address" class="block text-xs font-medium text-slate-600 mb-1">ที่อยู่</label>
+          <textarea
+            id="in-client-address"
+            rows="2"
+            oninput="handleFormChange()"
+            class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none resize-y"
+            placeholder="ที่อยู่ลูกค้า"
+          ></textarea>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="in-client-tax" class="block text-xs font-medium text-slate-600 mb-1">เลขประจำตัวผู้เสียภาษี</label>
+            <input
+              type="text"
+              id="in-client-tax"
+              oninput="handleFormChange()"
+              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+              placeholder="0105561098765"
+            />
+          </div>
+          <div>
+            <label for="in-client-contact" class="block text-xs font-medium text-slate-600 mb-1">ผู้ติดต่อ / โทรศัพท์</label>
+            <input
+              type="text"
+              id="in-client-contact"
+              oninput="handleFormChange()"
+              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+              placeholder="คุณสมชาย ใจดี (081-234-5678)"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. Line Items -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+            <i data-lucide="list-checks" class="w-4 h-4 text-indigo-600"></i>
+            รายการสินค้า / บริการ
+          </h2>
+          <button
+            type="button"
+            onclick="addItem()"
+            class="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition"
+          >
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            เพิ่มรายการ
+          </button>
+        </div>
+
+        <div id="items-editor-list" class="space-y-3">
+          <!-- Rendered dynamically -->
+        </div>
+      </div>
+
+      <!-- 6. Tax, Discount & Quick Summary -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3.5">
+        <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+          <i data-lucide="calculator" class="w-4 h-4 text-indigo-600"></i>
+          ส่วนลดและภาษี
+        </h2>
+
+        <!-- Discount Input -->
+        <div class="flex items-center justify-between gap-3">
+          <label for="in-discount" class="text-xs font-medium text-slate-600">ส่วนลดเพิ่มเติม (บาท)</label>
+          <input
+            type="number"
+            id="in-discount"
+            min="0"
+            step="0.01"
+            oninput="handleFormChange()"
+            class="w-36 px-3 py-1.5 text-sm text-right rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none"
+            placeholder="0.00"
+          />
+        </div>
+
+        <!-- VAT 7% Toggle -->
+        <label class="flex items-center justify-between p-3 rounded-xl border border-slate-200 hover:bg-slate-50 cursor-pointer transition">
+          <div>
+            <p class="text-xs font-semibold text-slate-800">ภาษีมูลค่าเพิ่ม 7% (VAT)</p>
+            <p class="text-[11px] text-slate-500">บวกเพิ่ม 7% จากยอดหลังหักส่วนลด</p>
+          </div>
+          <input
+            type="checkbox"
+            id="in-vat-toggle"
+            onchange="handleFormChange()"
+            class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 accent-indigo-600 cursor-pointer"
+          />
+        </label>
+
+        <!-- WHT 3% Toggle -->
+        <label class="flex items-center justify-between p-3 rounded-xl border border-amber-200 bg-amber-50/50 hover:bg-amber-50 cursor-pointer transition">
+          <div>
+            <p class="text-xs font-semibold text-amber-900">หักภาษี ณ ที่จ่าย 3% (WHT)</p>
+            <p class="text-[11px] text-amber-700">คำนวณ 3% จากยอดหลังหักส่วนลด (ก่อน VAT)</p>
+          </div>
+          <input
+            type="checkbox"
+            id="in-wht-toggle"
+            onchange="handleFormChange()"
+            class="w-4 h-4 rounded text-amber-600 focus:ring-amber-500 accent-amber-600 cursor-pointer"
+          />
+        </label>
+
+        <!-- Compact Summary -->
+        <div class="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
+          <div class="flex justify-between text-slate-600">
+            <span>รวมเป็นเงิน</span>
+            <span id="ed-subtotal" class="font-medium text-slate-900">0.00</span>
+          </div>
+          <div class="flex justify-between text-rose-600">
+            <span>ส่วนลด</span>
+            <span id="ed-discount">-0.00</span>
+          </div>
+          <div class="flex justify-between text-slate-600">
+            <span>VAT 7%</span>
+            <span id="ed-vat">0.00</span>
+          </div>
+          <div class="flex justify-between text-amber-700">
+            <span>หัก ณ ที่จ่าย 3%</span>
+            <span id="ed-wht">-0.00</span>
+          </div>
+          <div class="flex justify-between items-baseline pt-2 border-t border-slate-200">
+            <span class="font-semibold text-slate-900">ยอดชำระสุทธิ</span>
+            <span id="ed-net-total" class="text-base font-bold text-slate-900">0.00 THB</span>
+          </div>
+          <p id="ed-baht-text" class="text-[11px] text-indigo-700 font-medium text-right"></p>
+        </div>
+      </div>
+
+      <!-- 7. Payment Details & Note -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-xs space-y-3">
+        <h2 class="text-sm font-semibold text-slate-900 flex items-center gap-2">
+          <i data-lucide="landmark" class="w-4 h-4 text-indigo-600"></i>
+          ช่องทางการชำระเงินและหมายเหตุ
+        </h2>
+
+        <div>
+          <label for="in-payment-info" class="block text-xs font-medium text-slate-600 mb-1">รายละเอียดบัญชีธนาคาร / PromptPay</label>
+          <textarea
+            id="in-payment-info"
+            rows="3"
+            oninput="handleFormChange()"
+            class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none resize-y"
+            placeholder="ชื่อธนาคาร&#10;เลขที่บัญชี&#10;ชื่อบัญชี"
+          ></textarea>
+        </div>
+
+        <div>
+          <label for="in-note" class="block text-xs font-medium text-slate-600 mb-1">หมายเหตุ</label>
+          <textarea
+            id="in-note"
+            rows="2"
+            oninput="handleFormChange()"
+            class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none resize-y"
+            placeholder="เงื่อนไขเพิ่มเติม หรืออีเมลสำหรับส่งหลักฐานการโอนเงิน"
+          ></textarea>
+        </div>
+      </div>
+
+      <div class="h-4"></div>
+    </section>
+
+    <!-- RIGHT PANE: LIVE A4 PREVIEW -->
+    <section id="preview-pane" class="hidden lg:flex flex-1 flex-col bg-slate-200/75 min-w-0 min-h-0 overflow-hidden">
+      <!-- Preview Toolbar -->
+      <div class="no-print px-5 py-2.5 bg-slate-200/90 border-b border-slate-300/60 flex items-center justify-between text-xs text-slate-600 shrink-0">
+        <span class="font-medium flex items-center gap-1.5">
+          <i data-lucide="file-check-2" class="w-3.5 h-3.5 text-slate-500"></i>
+          ตัวอย่างเอกสารขนาด A4 (210 × 297 มม.)
+        </span>
+        <span id="zoom-label" class="px-2 py-0.5 rounded-full bg-white/80 text-slate-700 font-medium border border-slate-300/60">
+          100%
+        </span>
+      </div>
+
+      <!-- Scrollable Viewport with Responsive Scaling -->
+      <div id="preview-viewport" class="flex-1 overflow-auto custom-scroll p-4 sm:p-8 flex justify-center items-start">
+        <div id="preview-scale-wrapper" class="origin-top shrink-0">
+
+          <!-- =========================================================
+               ACTUAL A4 INVOICE PAPER (CAPTURED FOR PNG & PDF)
+               ========================================================= -->
+          <div id="invoice-paper" class="a4-paper shadow-xl rounded-sm overflow-hidden flex flex-col text-slate-800 relative bg-white">
+
+            <!-- Top Accent Bar (Block ปกติเพื่อให้ติดครบทั้ง PNG, PDF และสั่งพิมพ์) -->
+            <div id="pv-accent-bar" class="w-full h-2.5 bg-slate-800 shrink-0"></div>
+
+            <div class="flex-1 flex flex-col justify-between p-[48px] pt-[40px]">
+              <div>
+                <!-- Header Section -->
+                <div class="flex justify-between items-start gap-6 pb-7 border-b border-slate-200">
+                  <!-- Issuer Info + Logo -->
+                  <div class="w-[56%] min-w-0">
+                    <div id="pv-logo-container" class="hidden mb-3">
+                      <img id="pv-logo-img" src="" alt="Logo" class="max-h-14 max-w-[180px] object-contain" />
+                    </div>
+                    <h2 id="pv-issuer-name" class="text-[20px] font-bold text-slate-900 leading-snug"></h2>
+                    <p id="pv-issuer-address" class="text-[13px] text-slate-600 whitespace-pre-line leading-relaxed mt-1"></p>
+                    <div class="mt-2 space-y-0.5 text-[12.5px] text-slate-500">
+                      <p id="pv-issuer-tax-wrap" class="hidden">เลขประจำตัวผู้เสียภาษี: <span id="pv-issuer-tax" class="font-medium text-slate-700"></span></p>
+                      <p id="pv-issuer-contact-wrap" class="hidden">ติดต่อ: <span id="pv-issuer-contact" class="text-slate-700"></span></p>
+                    </div>
+                  </div>
+
+                  <!-- Document Title (English Only) & Meta -->
+                  <div class="w-[41%] shrink-0 text-right">
+                    <div id="pv-doc-en" class="text-[32px] font-bold tracking-[0.06em] leading-[1.1] text-slate-800 uppercase">INVOICE</div>
+
+                    <div id="pv-doc-meta" class="mt-5 block w-full bg-slate-50 border border-slate-200 rounded-lg px-4 py-3.5 text-[13px] text-left space-y-2">
+                      <div class="flex justify-between items-center gap-3 leading-snug">
+                        <span class="text-slate-500 shrink-0">เลขที่เอกสาร</span>
+                        <span id="pv-doc-number" class="font-semibold text-slate-900 tracking-wide text-right"></span>
+                      </div>
+                      <div class="flex justify-between items-center gap-3 leading-snug">
+                        <span class="text-slate-500 shrink-0">วันที่ออกเอกสาร</span>
+                        <span id="pv-doc-date" class="font-medium text-slate-800 text-right"></span>
+                      </div>
+                      <div class="flex justify-between items-center gap-3 leading-snug">
+                        <span class="text-slate-500 shrink-0">ครบกำหนดชำระ</span>
+                        <span id="pv-doc-due-date" class="font-medium text-slate-800 text-right"></span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Client Info (Bill To) -->
+                <div class="py-6 border-b border-slate-100">
+                  <div class="text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400 mb-1.5">
+                    ลูกค้า / BILL TO
+                  </div>
+                  <h3 id="pv-client-name" class="text-[16px] font-semibold text-slate-900 leading-snug"></h3>
+                  <p id="pv-client-address" class="text-[13px] text-slate-600 whitespace-pre-line leading-relaxed mt-1 max-w-[85%]"></p>
+                  <div class="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[12.5px] text-slate-500">
+                    <p id="pv-client-tax-wrap" class="hidden">เลขประจำตัวผู้เสียภาษี: <span id="pv-client-tax" class="font-medium text-slate-700"></span></p>
+                    <p id="pv-client-contact-wrap" class="hidden">ติดต่อ: <span id="pv-client-contact" class="text-slate-700"></span></p>
+                  </div>
+                </div>
+
+                <!-- Items Table (border-separate สำหรับมุมโค้งมนหัวตาราง) -->
+                <div class="mt-6">
+                  <table class="w-full border-separate border-spacing-0 text-[13px]">
+                    <thead>
+                      <tr id="pv-table-header" class="bg-slate-800 text-white">
+                        <th class="py-3 px-3 text-center font-medium w-[44px] rounded-tl-lg leading-snug">#</th>
+                        <th class="py-3 px-3 text-left font-medium leading-snug">รายการสินค้า / บริการ (Description)</th>
+                        <th class="py-3 px-3 text-right font-medium w-[68px] leading-snug">จำนวน</th>
+                        <th class="py-3 px-3 text-center font-medium w-[68px] leading-snug">หน่วย</th>
+                        <th class="py-3 px-3 text-right font-medium w-[112px] leading-snug">ราคา/หน่วย</th>
+                        <th class="py-3 px-3 text-right font-medium w-[118px] rounded-tr-lg leading-snug">จำนวนเงิน</th>
+                      </tr>
+                    </thead>
+                    <tbody id="pv-items-body">
+                      <!-- Rendered dynamically -->
+                    </tbody>
+                  </table>
+                </div>
+
+                <!-- Summary & Thai Baht Text (Flexbox for reliable PNG/PDF export) -->
+                <div class="mt-7 flex justify-between items-start gap-8">
+                  <!-- Left: Thai Baht Text + Payment Info + Note -->
+                  <div class="flex-1 min-w-0 space-y-4">
+                    <!-- Thai Baht Text Box -->
+                    <div id="pv-baht-box" class="bg-slate-50 border border-slate-200 rounded-lg px-4 py-3.5">
+                      <div class="text-[11px] font-medium text-slate-500 leading-snug">
+                        จำนวนเงินตัวอักษร <span id="pv-baht-label"></span>
+                      </div>
+                      <div id="pv-baht-text" class="text-[14px] font-semibold text-slate-900 mt-1 leading-snug"></div>
+                    </div>
+
+                    <!-- Payment Info -->
+                    <div id="pv-payment-wrap" class="hidden pt-1">
+                      <div class="text-[11.5px] font-semibold text-slate-500 uppercase tracking-wider mb-1">
+                        ช่องทางการชำระเงิน / Payment Details
+                      </div>
+                      <p id="pv-payment-info" class="text-[12.5px] text-slate-700 whitespace-pre-line leading-relaxed"></p>
+                    </div>
+
+                    <!-- Note -->
+                    <div id="pv-note-wrap" class="hidden">
+                      <div class="text-[11.5px] font-semibold text-slate-500 mb-0.5">หมายเหตุ:</div>
+                      <p id="pv-note" class="text-[12px] text-slate-600 whitespace-pre-line leading-relaxed"></p>
+                    </div>
+                  </div>
+
+                  <!-- Right: Totals Breakdown -->
+                  <div class="w-[276px] shrink-0 text-[13px] space-y-2.5">
+                    <div class="flex justify-between items-center text-slate-600 px-1 leading-snug">
+                      <span>รวมเป็นเงิน (Subtotal)</span>
+                      <span id="pv-subtotal" class="font-medium text-slate-900">0.00</span>
+                    </div>
+
+                    <div id="pv-discount-row" class="hidden justify-between items-center text-rose-600 px-1 leading-snug">
+                      <span>ส่วนลด (Discount)</span>
+                      <span id="pv-discount" class="font-medium">-0.00</span>
+                    </div>
+
+                    <div id="pv-after-discount-row" class="hidden justify-between items-center text-slate-600 px-1 pt-1.5 border-t border-slate-100 leading-snug">
+                      <span>ยอดหลังหักส่วนลด</span>
+                      <span id="pv-after-discount" class="font-medium text-slate-900">0.00</span>
+                    </div>
+
+                    <div id="pv-vat-row" class="hidden justify-between items-center text-slate-600 px-1 leading-snug">
+                      <span>ภาษีมูลค่าเพิ่ม 7% (VAT)</span>
+                      <span id="pv-vat" class="font-medium text-slate-900">0.00</span>
+                    </div>
+
+                    <div id="pv-grand-total-row" class="hidden justify-between items-center text-slate-800 font-semibold px-1 pt-2 border-t border-slate-200 leading-snug">
+                      <span>ยอดรวมทั้งสิ้น (Grand Total)</span>
+                      <span id="pv-grand-total">0.00</span>
+                    </div>
+
+                    <div id="pv-wht-row" class="hidden justify-between items-center text-amber-700 px-1 leading-snug">
+                      <span>หักภาษี ณ ที่จ่าย 3% (WHT)</span>
+                      <span id="pv-wht" class="font-medium">-0.00</span>
+                    </div>
+
+                    <!-- Net Payable Highlight Box -->
+                    <div class="pt-2">
+                      <div id="pv-net-box" class="bg-slate-800 text-white rounded-lg px-4 py-3.5 flex items-center justify-between gap-3">
+                        <span class="text-[13px] font-medium leading-tight">ยอดชำระสุทธิ (THB)</span>
+                        <span id="pv-net-total" class="text-[19px] font-bold tracking-wide leading-tight whitespace-nowrap">0.00</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+          <!-- END ACTUAL A4 INVOICE PAPER -->
+
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- =========================================================================
+       MODAL: INVOICE HISTORY (LOCAL + GOOGLE DRIVE + JSON IMPORT)
+       ========================================================================= -->
+  <div id="history-modal" class="no-print hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
+      <!-- Header -->
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+            <i data-lucide="folder-clock" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900">ประวัติใบแจ้งหนี้</h3>
+            <p class="text-xs text-slate-500">เลือกใบแจ้งหนี้เก่าเพื่อเรียกกลับมาดู แก้ไข หรือส่งออกใหม่</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('history-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-500 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Source Tabs & Search -->
+      <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="inline-flex bg-slate-200/80 p-1 rounded-xl">
+            <button
+              type="button"
+              id="history-tab-local"
+              onclick="switchHistoryTab('local')"
+              class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-xs transition"
+            >
+              ในเครื่อง (Local)
+            </button>
+            <button
+              type="button"
+              id="history-tab-drive"
+              onclick="switchHistoryTab('drive')"
+              class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5"
+            >
+              <i data-lucide="hard-drive" class="w-3.5 h-3.5 text-emerald-600"></i>
+              Google Drive
+            </button>
+          </div>
+
+          <button
+            type="button"
+            id="drive-sync-refresh-btn"
+            onclick="loadDriveInvoices(true)"
+            class="hidden items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-medium transition"
+          >
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            รีเฟรช Drive
+          </button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <div class="relative flex-1">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input
+              type="text"
+              id="history-search"
+              placeholder="ค้นหาเลขที่เอกสาร หรือ ชื่อลูกค้า..."
+              oninput="renderHistoryList()"
+              class="w-full pl-10 pr-4 py-2 text-sm rounded-xl border border-slate-200 bg-white focus:ring-2 focus:ring-indigo-500 outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            onclick="document.getElementById('json-import-input').click()"
+            class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs sm:text-sm font-medium shrink-0 transition"
+          >
+            <i data-lucide="file-up" class="w-4 h-4"></i>
+            นำเข้า .JSON
+          </button>
+        </div>
+      </div>
+
+      <!-- List Container -->
+      <div id="history-list-container" class="flex-1 overflow-y-auto custom-scroll p-5 space-y-2.5">
+        <!-- Rendered dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL: GOOGLE DRIVE CONNECTION SETTINGS
+       ========================================================================= -->
+  <div id="drive-modal" class="no-print hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
+            <i data-lucide="hard-drive" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900">เชื่อมต่อ Google Drive</h3>
+            <p class="text-xs text-slate-500">จัดเก็บไฟล์ใบแจ้งหนี้ (.json) ไว้ในโฟลเดอร์ <code class="bg-slate-100 px-1 rounded">Thai_Invoice_Studio</code></p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('drive-modal')" class="p-2 rounded-xl hover:bg-slate-100 text-slate-500 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-5 space-y-4 max-h-[75vh] overflow-y-auto custom-scroll">
+        <!-- Connected Panel -->
+        <div id="drive-connected-panel" class="hidden rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-3">
+          <div class="flex items-center gap-2 text-emerald-800 font-semibold text-sm">
+            <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-600"></i>
+            เชื่อมต่อ Google Drive เรียบร้อยแล้ว
+          </div>
+          <p id="drive-folder-info" class="text-xs text-emerald-700">
+            ทุกครั้งที่กดปุ่ม "บันทึก" ระบบจะอัปโหลดสำรองลงในโฟลเดอร์ Thai_Invoice_Studio บน Google Drive ของคุณโดยอัตโนมัติ
+          </p>
+          <div class="flex gap-2">
+            <button
+              type="button"
+              onclick="syncAllLocalToDrive()"
+              class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium transition"
+            >
+              ซิงค์ข้อมูลในเครื่องทั้งหมดขึ้น Drive
+            </button>
+            <button
+              type="button"
+              onclick="disconnectGoogleDrive()"
+              class="px-3.5 py-2 rounded-xl bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 text-xs font-medium transition"
+            >
+              ยกเลิกการเชื่อมต่อ
+            </button>
+          </div>
+        </div>
+
+        <!-- Disconnected / Client ID Form -->
+        <div id="drive-disconnected-panel" class="space-y-3">
+          <div>
+            <label for="drive-client-id-input" class="block text-xs font-semibold text-slate-700 mb-1">
+              Google OAuth 2.0 Client ID
+            </label>
+            <input
+              type="text"
+              id="drive-client-id-input"
+              placeholder="xxxxxxxxxx-xxxxxxxxxxxxxxxx.apps.googleusercontent.com"
+              class="w-full px-3 py-2 text-sm rounded-xl border border-slate-200 focus:ring-2 focus:ring-emerald-500 outline-none font-mono"
+            />
+          </div>
+
+          <button
+            type="button"
+            onclick="connectGoogleDrive()"
+            class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition flex items-center justify-center gap-2"
+          >
+            <i data-lucide="log-in" class="w-4 h-4"></i>
+            ลงชื่อเข้าใช้และเชื่อมต่อ Google Drive
+          </button>
+
+          <div class="rounded-xl bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-600 space-y-1.5 leading-relaxed">
+            <p class="font-semibold text-slate-800">วิธีตั้งค่า Google OAuth Client ID (ทำครั้งเดียว):</p>
+            <ol class="list-decimal list-inside space-y-1">
+              <li>ไปที่ Google Cloud Console และสร้างโปรเจกต์ใหม่</li>
+              <li>เปิดใช้งาน API ชื่อ <strong>Google Drive API</strong></li>
+              <li>ตั้งค่า OAuth Consent Screen แบบ External และเพิ่มอีเมลของคุณใน Test users</li>
+              <li>สร้าง Credentials → OAuth client ID (ประเภท <strong>Web application</strong>)</li>
+              <li>เพิ่ม URL ที่เปิดเว็บนี้ในช่อง <em>Authorized JavaScript origins</em> แล้วนำ Client ID มาวางด้านบน</li>
+            </ol>
+            <p class="text-[11px] text-slate-500 pt-1">
+              * สิทธิ์ที่ใช้คือ <code class="bg-slate-200/70 px-1 rounded">drive.file</code> เข้าถึงเฉพาะไฟล์ที่เว็บนี้สร้างขึ้นเท่านั้น และระหว่างที่ยังไม่เชื่อมต่อ ระบบยังคงบันทึกในเครื่องและส่งออกเป็นไฟล์ <strong>.JSON</strong> ได้ตามปกติ
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MODAL: CUSTOM CONFIRM DIALOG (แทน confirm() ของเบราว์เซอร์)
+       ========================================================================= -->
+  <div id="confirm-modal" class="no-print hidden fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm p-5 space-y-4">
+      <div class="space-y-1.5">
+        <h3 id="confirm-modal-title" class="text-base font-bold text-slate-900">ยืนยันการดำเนินการ</h3>
+        <p id="confirm-modal-message" class="text-sm text-slate-600 leading-relaxed"></p>
+      </div>
+      <div class="flex justify-end gap-2">
+        <button
+          type="button"
+          onclick="closeConfirmModal()"
+          class="px-4 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-medium transition"
+        >
+          ยกเลิก
+        </button>
+        <button
+          type="button"
+          id="confirm-modal-ok-btn"
+          class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-medium transition"
+        >
+          ยืนยัน
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       LOADING OVERLAY & TOAST NOTIFICATIONS
+       ========================================================================= -->
+  <div id="loading-overlay" class="no-print hidden fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl px-6 py-5 flex items-center gap-3.5 max-w-xs w-full">
+      <div class="w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin shrink-0"></div>
+      <p id="loading-text" class="text-sm font-medium text-slate-800">กำลังประมวลผล...</p>
+    </div>
+  </div>
+
+  <div id="toast-container" class="no-print fixed bottom-4 right-4 z-[110] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
+
+  <!-- =========================================================================
+       APPLICATION SCRIPT
+       ========================================================================= -->
+  <script>
+    /* =========================================================================
+       1. CONSTANTS & STATE
+       ========================================================================= */
+    const STORAGE_KEYS = {
+      HISTORY: 'thai_invoice_studio_history_v1',
+      DEFAULTS: 'thai_invoice_studio_defaults_v1',
+      DRIVE_CLIENT_ID: 'thai_invoice_studio_drive_client_id_v1'
+    };
+
+    const DRIVE_FOLDER_NAME = 'Thai_Invoice_Studio';
+    const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+
+    let invoiceState = null;
+    let activeHistoryTab = 'local';
+    let driveAccessToken = null;
+    let driveTokenClient = null;
+    let driveFolderId = null;
+    let driveInvoicesCache = [];
+    let pendingConfirmAction = null;
+
+    /* =========================================================================
+       2. UTILITY FUNCTIONS (DATES, MONEY, THAI BAHT TEXT, ESCAPING)
+       ========================================================================= */
+    /** แปลง Date เป็นรูปแบบ YYYY-MM-DD ตามเวลาท้องถิ่น */
+    function toInputDate(dateObj) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    /** สร้างเลขที่เอกสารเริ่มต้น INV-YYYYMM-XXX */
+    function generateDocNumber() {
+      const now = new Date();
+      const ym = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
+      const rand = String(Math.floor(100 + Math.random() * 900));
+      return `INV-${ym}-${rand}`;
+    }
+
+    /** สร้างรหัสอ้างอิงเฉพาะสำหรับใบแจ้งหนี้ */
+    function generateId() {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+        return window.crypto.randomUUID();
+      }
+      return `inv_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+    }
+
+    /** แปลงวันที่ YYYY-MM-DD เป็นรูปแบบภาษาไทย (เช่น 13 ธ.ค. 2569) */
+    function formatThaiDate(dateStr) {
+      if (!dateStr || typeof dateStr !== 'string') return '-';
+      const parts = dateStr.split('-');
+      if (parts.length !== 3) return dateStr;
+      const year = parseInt(parts[0], 10);
+      const month = parseInt(parts[1], 10) - 1;
+      const day = parseInt(parts[2], 10);
+      const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+      if (isNaN(year) || isNaN(day) || !months[month]) return dateStr;
+      return `${day} ${months[month]} ${year + 543}`;
+    }
+
+    /** จัดรูปแบบตัวเลขเงินทศนิยม 2 ตำแหน่ง */
+    function formatMoney(value) {
+      const num = Number(value) || 0;
+      return num.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      });
+    }
+
+    /** ป้องกัน XSS เมื่อนำข้อความมาใส่ใน HTML */
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    /** แปลงเลขจำนวนเต็มเป็นคำอ่านภาษาไทย (รองรับตัวเลขเกินหลักล้าน) */
+    function thaiIntegerToWords(num) {
+      const digits = ['', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า'];
+      const positions = ['', 'สิบ', 'ร้อย', 'พัน', 'หมื่น', 'แสน', 'ล้าน'];
+      if (num === 0) return 'ศูนย์';
+
+      const convertUnderMillion = (nStr) => {
+        let result = '';
+        const len = nStr.length;
+        for (let i = 0; i < len; i++) {
+          const digit = parseInt(nStr[i], 10);
+          const pos = len - i - 1;
+          if (digit === 0) continue;
+
+          if (pos === 0 && digit === 1 && len > 1) {
+            result += 'เอ็ด';
+          } else if (pos === 1 && digit === 2) {
+            result += 'ยี่สิบ';
+          } else if (pos === 1 && digit === 1) {
+            result += 'สิบ';
+          } else {
+            result += digits[digit] + positions[pos];
+          }
+        }
+        return result;
+      };
+
+      const str = String(Math.floor(num));
+      if (str.length <= 6) {
+        return convertUnderMillion(str);
+      }
+
+      const chunks = [];
+      let temp = str;
+      while (temp.length > 0) {
+        const start = Math.max(0, temp.length - 6);
+        chunks.unshift(temp.slice(start));
+        temp = temp.slice(0, start);
+      }
+
+      return chunks
+        .map((chunk, idx) => {
+          const n = parseInt(chunk, 10);
+          const suffix = idx < chunks.length - 1 ? 'ล้าน' : '';
+          return (n > 0 ? convertUnderMillion(String(n)) : '') + suffix;
+        })
+        .join('');
+    }
+
+    /** แปลงยอดเงินเป็นตัวอักษรภาษาไทยมาตรฐาน (เช่น สองร้อยสิบบาทถ้วน) */
+    function numberToThaiBaht(amount) {
+      const num = Number(amount);
+      if (!isFinite(num) || Math.abs(num) < 0.005) {
+        return 'ศูนย์บาทถ้วน';
+      }
+      const isNegative = num < 0;
+      const totalSatang = Math.round(Math.abs(num) * 100);
+      const baht = Math.floor(totalSatang / 100);
+      const satang = totalSatang % 100;
+
+      let text = '';
+      if (baht > 0) {
+        text += thaiIntegerToWords(baht) + 'บาท';
+      }
+      if (satang === 0) {
+        text += 'ถ้วน';
+      } else {
+        text += thaiIntegerToWords(satang) + 'สตางค์';
+      }
+      return (isNegative ? 'ลบ' : '') + text;
+    }
+
+    /** คำนวณยอดรวม ส่วนลด VAT 7% และหักภาษี ณ ที่จ่าย 3% */
+    function calculateTotals(state) {
+      const subtotal = (state.items || []).reduce((sum, item) => {
+        const qty = parseFloat(item.qty) || 0;
+        const price = parseFloat(item.price) || 0;
+        return sum + qty * price;
+      }, 0);
+
+      const rawDiscount = Math.max(0, parseFloat(state.options?.discount) || 0);
+      const discount = Math.min(rawDiscount, subtotal);
+      const afterDiscount = Math.max(0, subtotal - discount);
+      const vat = state.options?.vat ? Math.round(afterDiscount * 0.07 * 100) / 100 : 0;
+      const grandTotal = Math.round((afterDiscount + vat) * 100) / 100;
+      const wht = state.options?.wht ? Math.round(afterDiscount * 0.03 * 100) / 100 : 0;
+      const netPayable = Math.round((grandTotal - wht) * 100) / 100;
+
+      return { subtotal, discount, afterDiscount, vat, grandTotal, wht, netPayable };
+    }
+
+    /** สร้างข้อมูลใบแจ้งหนี้เริ่มต้น (ผสานค่าเริ่มต้นที่ผู้ใช้เคยบันทึกไว้) */
+    function createDefaultInvoice() {
+      const today = new Date();
+      const due = new Date(today);
+      due.setDate(due.getDate() + 14);
+
+      let savedDefaults = {};
+      try {
+        savedDefaults = JSON.parse(localStorage.getItem(STORAGE_KEYS.DEFAULTS) || '{}') || {};
+      } catch (err) {
+        savedDefaults = {};
+      }
+
+      return {
+        id: generateId(),
+        driveFileId: null,
+        accentColor: savedDefaults.accentColor || '#be123c',
+        logoDataUrl: savedDefaults.logoDataUrl || '',
+        docNumber: generateDocNumber(),
+        docDate: toInputDate(today),
+        dueDate: toInputDate(due),
+        issuer: {
+          name: savedDefaults.issuer?.name ?? 'บริษัท ครีเอทีฟ สตูดิโอ จำกัด',
+          address: savedDefaults.issuer?.address ?? '123 อาคารสาทรสแควร์ ชั้น 12 แขวงสีลม เขตบางรัก กรุงเทพฯ 10500',
+          taxId: savedDefaults.issuer?.taxId ?? '0105560012345',
+          contact: savedDefaults.issuer?.contact ?? '02-123-4567 | hello@creativestudio.co.th'
+        },
+        client: {
+          name: 'บริษัท ตัวอย่างลูกค้า จำกัด (สำนักงานใหญ่)',
+          address: '456 ถนนสุขุมวิท แขวงคลองตัน เขตคลองเตย กรุงเทพฯ 10110',
+          taxId: '0105561098765',
+          contact: 'คุณสมชาย ใจดี (081-234-5678)'
+        },
+        items: [
+          {
+            description: 'บริการออกแบบและพัฒนาเว็บไซต์ (UI/UX & Web Development)',
+            qty: 1,
+            unit: 'งาน',
+            price: 210
+          }
+        ],
+        options: {
+          discount: 0,
+          vat: false,
+          wht: true
+        },
+        paymentInfo: savedDefaults.paymentInfo ?? 'ธนาคารกสิกรไทย (KBANK)\nเลขที่บัญชี: 012-3-45678-9\nชื่อบัญชี: บริษัท ครีเอทีฟ สตูดิโอ จำกัด',
+        note: savedDefaults.note ?? 'กรุณาส่งหลักฐานการโอนเงินและหนังสือรับรองหัก ณ ที่จ่าย (ถ้ามี) กลับมาที่อีเมล',
+        updatedAt: new Date().toISOString()
+      };
+    }
+
+    /* =========================================================================
+       3. UI HELPERS (TOAST, LOADING, MODALS, RESPONSIVE A4 SCALING)
+       ========================================================================= */
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+
+      const styles = {
+        success: 'bg-emerald-600 text-white',
+        error: 'bg-rose-600 text-white',
+        warning: 'bg-amber-600 text-white',
+        info: 'bg-slate-900 text-white'
+      };
+      const icons = {
+        success: 'check-circle-2',
+        error: 'alert-circle',
+        warning: 'alert-triangle',
+        info: 'info'
+      };
+
+      const toast = document.createElement('div');
+      toast.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-medium transition-all duration-200 ${styles[type] || styles.info}`;
+      toast.innerHTML = `
+        <i data-lucide="${icons[type] || 'info'}" class="w-4 h-4 shrink-0"></i>
+        <span class="leading-snug">${escapeHtml(message)}</span>
+      `;
+      container.appendChild(toast);
+      refreshIcons();
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(8px)';
+        setTimeout(() => toast.remove(), 220);
+      }, 3200);
+    }
+
+    function showLoading(text = 'กำลังประมวลผล...') {
+      const el = document.getElementById('loading-text');
+      const overlay = document.getElementById('loading-overlay');
+      if (el) el.textContent = text;
+      if (overlay) overlay.classList.remove('hidden');
+    }
+
+    function hideLoading() {
+      const overlay = document.getElementById('loading-overlay');
+      if (overlay) overlay.classList.add('hidden');
+    }
+
+    function openModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.remove('hidden');
+      refreshIcons();
+    }
+
+    function closeModal(id) {
+      const el = document.getElementById(id);
+      if (el) el.classList.add('hidden');
+    }
+
+    function openConfirmModal(title, message, okLabel, onConfirm) {
+      document.getElementById('confirm-modal-title').textContent = title;
+      document.getElementById('confirm-modal-message').textContent = message;
+      const okBtn = document.getElementById('confirm-modal-ok-btn');
+      okBtn.textContent = okLabel || 'ยืนยัน';
+      pendingConfirmAction = onConfirm;
+      openModal('confirm-modal');
+    }
+
+    function closeConfirmModal() {
+      pendingConfirmAction = null;
+      closeModal('confirm-modal');
+    }
+
+    function refreshIcons() {
+      if (window.lucide && typeof window.lucide.createIcons === 'function') {
+        window.lucide.createIcons();
+      }
+    }
+
+    /** สลับแท็บแก้ไข / ดูตัวอย่างเอกสารบนหน้าจอมือถือ */
+    function switchMobileTab(tab) {
+      const editorPane = document.getElementById('editor-pane');
+      const previewPane = document.getElementById('preview-pane');
+      const btnEdit = document.getElementById('mobile-tab-edit');
+      const btnPreview = document.getElementById('mobile-tab-preview');
+
+      if (tab === 'preview') {
+        editorPane.classList.add('hidden', 'lg:block');
+        previewPane.classList.remove('hidden');
+        previewPane.classList.add('flex');
+        btnPreview.className = 'flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-slate-900 text-white transition';
+        btnEdit.className = 'flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-slate-100 text-slate-600 transition';
+        requestAnimationFrame(updatePreviewScale);
+      } else {
+        editorPane.classList.remove('hidden');
+        previewPane.classList.add('hidden');
+        previewPane.classList.remove('flex');
+        btnEdit.className = 'flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-slate-900 text-white transition';
+        btnPreview.className = 'flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-slate-100 text-slate-600 transition';
+      }
+      refreshIcons();
+    }
+
+    /** ปรับขนาดการย่อ-ขยายกระดาษ A4 ให้พอดีกับพื้นที่แสดงผลโดยไม่เกิดการเลื่อนแนวนอน */
+    function updatePreviewScale() {
+      const viewport = document.getElementById('preview-viewport');
+      const wrapper = document.getElementById('preview-scale-wrapper');
+      const paper = document.getElementById('invoice-paper');
+      const label = document.getElementById('zoom-label');
+      if (!viewport || !wrapper || !paper) return;
+
+      const viewportWidth = viewport.clientWidth;
+      if (viewportWidth <= 0) return;
+
+      const padding = viewportWidth < 640 ? 24 : 56;
+      const availableWidth = Math.max(260, viewportWidth - padding);
+      const scale = Math.min(1, availableWidth / 794);
+
+      wrapper.style.transform = `scale(${scale})`;
+      wrapper.style.width = `${794 * scale}px`;
+      wrapper.style.height = `${paper.offsetHeight * scale}px`;
+
+      if (label) {
+        label.textContent = `${Math.round(scale * 100)}%`;
+      }
+    }
+
+    /* =========================================================================
+       4. FORM BINDING, LOGO, THEME & LIVE A4 RENDERING
+       ========================================================================= */
+    function setAccentColor(color) {
+      if (!color) return;
+      invoiceState.accentColor = color;
+
+      const picker = document.getElementById('custom-color-input');
+      const hexLabel = document.getElementById('custom-color-hex');
+      if (picker && /^#[0-9a-fA-F]{6}$/.test(color)) picker.value = color;
+      if (hexLabel) hexLabel.textContent = color.toUpperCase();
+
+      document.querySelectorAll('#theme-swatches button[data-color]').forEach((btn) => {
+        const isActive = btn.dataset.color.toLowerCase() === color.toLowerCase();
+        btn.classList.toggle('ring-2', isActive);
+        btn.classList.toggle('ring-offset-2', isActive);
+        btn.classList.toggle('ring-slate-900', isActive);
+        btn.classList.toggle('scale-110', isActive);
+      });
+
+      renderPreview();
+    }
+
+    function updateLogoUI() {
+      const dataUrl = invoiceState.logoDataUrl || '';
+      const thumb = document.getElementById('logo-preview-thumb');
+      const placeholder = document.getElementById('logo-placeholder-icon');
+      const removeBtn = document.getElementById('remove-logo-btn');
+
+      if (dataUrl) {
+        thumb.src = dataUrl;
+        thumb.classList.remove('hidden');
+        placeholder.classList.add('hidden');
+        removeBtn.classList.remove('hidden');
+      } else {
+        thumb.src = '';
+        thumb.classList.add('hidden');
+        placeholder.classList.remove('hidden');
+        removeBtn.classList.add('hidden');
+      }
+    }
+
+    function handleLogoUpload(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      if (file.size > 3 * 1024 * 1024) {
+        showToast('ไฟล์โลโก้มีขนาดใหญ่เกิน 3 MB กรุณาเลือกไฟล์ที่เล็กลง', 'warning');
+        event.target.value = '';
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        invoiceState.logoDataUrl = e.target.result || '';
+        updateLogoUI();
+        renderPreview();
+        showToast('อัปโหลดโลโก้เรียบร้อยแล้ว', 'success');
+      };
+      reader.onerror = () => showToast('ไม่สามารถอ่านไฟล์รูปภาพได้', 'error');
+      reader.readAsDataURL(file);
+    }
+
+    function removeLogo() {
+      invoiceState.logoDataUrl = '';
+      const input = document.getElementById('logo-upload-input');
+      if (input) input.value = '';
+      updateLogoUI();
+      renderPreview();
+    }
+
+    function regenerateDocNumber() {
+      invoiceState.docNumber = generateDocNumber();
+      document.getElementById('in-doc-number').value = invoiceState.docNumber;
+      renderPreview();
+    }
+
+    function renderItemsEditor() {
+      const container = document.getElementById('items-editor-list');
+      if (!container) return;
+
+      container.innerHTML = invoiceState.items.map((item, index) => `
+        <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold text-slate-500">รายการที่ ${index + 1}</span>
+            ${invoiceState.items.length > 1 ? `
+              <button type="button" onclick="removeItem(${index})" class="text-rose-500 hover:text-rose-700 p-1 rounded-lg hover:bg-rose-50 transition" title="ลบรายการนี้">
+                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+              </button>
+            ` : ''}
+          </div>
+          <textarea
+            rows="2"
+            oninput="updateItemField(${index}, 'description', this.value)"
+            placeholder="รายละเอียดสินค้าหรือบริการ"
+            class="w-full px-3 py-1.5 text-sm bg-white rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none resize-y"
+          >${escapeHtml(item.description)}</textarea>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-[11px] text-slate-500 mb-0.5">จำนวน</label>
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value="${item.qty}"
+                oninput="updateItemField(${index}, 'qty', this.value)"
+                class="w-full px-2.5 py-1.5 text-sm text-right bg-white rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none"
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-500 mb-0.5">หน่วย</label>
+              <input
+                type="text"
+                value="${escapeHtml(item.unit)}"
+                oninput="updateItemField(${index}, 'unit', this.value)"
+                placeholder="งาน"
+                class="w-full px-2.5 py-1.5 text-sm text-center bg-white rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none"
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-500 mb-0.5">ราคา/หน่วย</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value="${item.price}"
+                oninput="updateItemField(${index}, 'price', this.value)"
+                class="w-full px-2.5 py-1.5 text-sm text-right bg-white rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 outline-none"
+              />
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      refreshIcons();
+    }
+
+    function addItem() {
+      invoiceState.items.push({ description: '', qty: 1, unit: 'งาน', price: 0 });
+      renderItemsEditor();
+      renderPreview();
+    }
+
+    function removeItem(index) {
+      if (invoiceState.items.length <= 1) return;
+      invoiceState.items.splice(index, 1);
+      renderItemsEditor();
+      renderPreview();
+    }
+
+    function updateItemField(index, field, value) {
+      if (!invoiceState.items[index]) return;
+      if (field === 'qty' || field === 'price') {
+        invoiceState.items[index][field] = value === '' ? 0 : parseFloat(value) || 0;
+      } else {
+        invoiceState.items[index][field] = value;
+      }
+      renderPreview();
+    }
+
+    function populateFormFromState() {
+      document.getElementById('in-doc-number').value = invoiceState.docNumber || '';
+      document.getElementById('in-doc-date').value = invoiceState.docDate || '';
+      document.getElementById('in-doc-due-date').value = invoiceState.dueDate || '';
+
+      document.getElementById('in-issuer-name').value = invoiceState.issuer?.name || '';
+      document.getElementById('in-issuer-address').value = invoiceState.issuer?.address || '';
+      document.getElementById('in-issuer-tax').value = invoiceState.issuer?.taxId || '';
+      document.getElementById('in-issuer-contact').value = invoiceState.issuer?.contact || '';
+
+      document.getElementById('in-client-name').value = invoiceState.client?.name || '';
+      document.getElementById('in-client-address').value = invoiceState.client?.address || '';
+      document.getElementById('in-client-tax').value = invoiceState.client?.taxId || '';
+      document.getElementById('in-client-contact').value = invoiceState.client?.contact || '';
+
+      document.getElementById('in-discount').value = invoiceState.options?.discount ?? 0;
+      document.getElementById('in-vat-toggle').checked = Boolean(invoiceState.options?.vat);
+      document.getElementById('in-wht-toggle').checked = Boolean(invoiceState.options?.wht);
+
+      document.getElementById('in-payment-info').value = invoiceState.paymentInfo || '';
+      document.getElementById('in-note').value = invoiceState.note || '';
+
+      updateLogoUI();
+      renderItemsEditor();
+      setAccentColor(invoiceState.accentColor || '#be123c');
+    }
+
+    function updateStateFromForm() {
+      invoiceState.docNumber = document.getElementById('in-doc-number').value.trim();
+      invoiceState.docDate = document.getElementById('in-doc-date').value;
+      invoiceState.dueDate = document.getElementById('in-doc-due-date').value;
+
+      invoiceState.issuer = {
+        name: document.getElementById('in-issuer-name').value,
+        address: document.getElementById('in-issuer-address').value,
+        taxId: document.getElementById('in-issuer-tax').value,
+        contact: document.getElementById('in-issuer-contact').value
+      };
+
+      invoiceState.client = {
+        name: document.getElementById('in-client-name').value,
+        address: document.getElementById('in-client-address').value,
+        taxId: document.getElementById('in-client-tax').value,
+        contact: document.getElementById('in-client-contact').value
+      };
+
+      invoiceState.options = {
+        discount: Math.max(0, parseFloat(document.getElementById('in-discount').value) || 0),
+        vat: document.getElementById('in-vat-toggle').checked,
+        wht: document.getElementById('in-wht-toggle').checked
+      };
+
+      invoiceState.paymentInfo = document.getElementById('in-payment-info').value;
+      invoiceState.note = document.getElementById('in-note').value;
+      invoiceState.updatedAt = new Date().toISOString();
+    }
+
+    function handleFormChange() {
+      updateStateFromForm();
+      renderPreview();
+    }
+
+    /** อัปเดตหน้าตัวอย่างเอกสาร A4 และยอดสรุปฝั่งฟอร์มแบบเรียลไทม์ */
+    function renderPreview() {
+      if (!invoiceState) return;
+      const accent = invoiceState.accentColor || '#1e293b';
+
+      // สีธีมหลัก
+      document.getElementById('pv-accent-bar').style.backgroundColor = accent;
+      document.getElementById('pv-doc-en').style.color = accent;
+      document.getElementById('pv-net-box').style.backgroundColor = accent;
+      document.querySelectorAll('#pv-table-header th').forEach((th) => {
+        th.style.backgroundColor = accent;
+      });
+
+      // โลโก้
+      const logoWrap = document.getElementById('pv-logo-container');
+      const logoImg = document.getElementById('pv-logo-img');
+      if (invoiceState.logoDataUrl) {
+        logoImg.src = invoiceState.logoDataUrl;
+        logoWrap.classList.remove('hidden');
+      } else {
+        logoImg.src = '';
+        logoWrap.classList.add('hidden');
+      }
+
+      // ข้อมูลผู้ออกเอกสาร
+      document.getElementById('pv-issuer-name').textContent = invoiceState.issuer.name || 'ชื่อบริษัท / ผู้ออกเอกสาร';
+      document.getElementById('pv-issuer-address').textContent = invoiceState.issuer.address || '';
+
+      const issuerTaxWrap = document.getElementById('pv-issuer-tax-wrap');
+      if (invoiceState.issuer.taxId?.trim()) {
+        document.getElementById('pv-issuer-tax').textContent = invoiceState.issuer.taxId.trim();
+        issuerTaxWrap.classList.remove('hidden');
+      } else {
+        issuerTaxWrap.classList.add('hidden');
+      }
+
+      const issuerContactWrap = document.getElementById('pv-issuer-contact-wrap');
+      if (invoiceState.issuer.contact?.trim()) {
+        document.getElementById('pv-issuer-contact').textContent = invoiceState.issuer.contact.trim();
+        issuerContactWrap.classList.remove('hidden');
+      } else {
+        issuerContactWrap.classList.add('hidden');
+      }
+
+      // ข้อมูลเลขที่และวันที่เอกสาร
+      document.getElementById('pv-doc-number').textContent = invoiceState.docNumber || '-';
+      document.getElementById('pv-doc-date').textContent = formatThaiDate(invoiceState.docDate);
+      document.getElementById('pv-doc-due-date').textContent = formatThaiDate(invoiceState.dueDate);
+
+      // ข้อมูลลูกค้า
+      document.getElementById('pv-client-name').textContent = invoiceState.client.name || '-';
+      document.getElementById('pv-client-address').textContent = invoiceState.client.address || '';
+
+      const clientTaxWrap = document.getElementById('pv-client-tax-wrap');
+      if (invoiceState.client.taxId?.trim()) {
+        document.getElementById('pv-client-tax').textContent = invoiceState.client.taxId.trim();
+        clientTaxWrap.classList.remove('hidden');
+      } else {
+        clientTaxWrap.classList.add('hidden');
+      }
+
+      const clientContactWrap = document.getElementById('pv-client-contact-wrap');
+      if (invoiceState.client.contact?.trim()) {
+        document.getElementById('pv-client-contact').textContent = invoiceState.client.contact.trim();
+        clientContactWrap.classList.remove('hidden');
+      } else {
+        clientContactWrap.classList.add('hidden');
+      }
+
+      // ตารางรายการสินค้า/บริการ
+      const tbody = document.getElementById('pv-items-body');
+      tbody.innerHTML = invoiceState.items.map((item, idx) => {
+        const lineTotal = (parseFloat(item.qty) || 0) * (parseFloat(item.price) || 0);
+        return `
+          <tr>
+            <td class="py-3.5 px-3 text-center text-slate-500 align-top border-b border-slate-200">${idx + 1}</td>
+            <td class="py-3.5 px-3 text-slate-800 align-top whitespace-pre-line leading-relaxed border-b border-slate-200">${escapeHtml(item.description || '-')}</td>
+            <td class="py-3.5 px-3 text-right text-slate-700 align-top border-b border-slate-200">${Number(item.qty || 0).toLocaleString('en-US')}</td>
+            <td class="py-3.5 px-3 text-center text-slate-600 align-top border-b border-slate-200">${escapeHtml(item.unit || '-')}</td>
+            <td class="py-3.5 px-3 text-right text-slate-700 align-top border-b border-slate-200">${formatMoney(item.price)}</td>
+            <td class="py-3.5 px-3 text-right font-medium text-slate-900 align-top border-b border-slate-200">${formatMoney(lineTotal)}</td>
+          </tr>
+        `;
+      }).join('');
+
+      // สรุปยอดเงินและภาษี
+      const totals = calculateTotals(invoiceState);
+      const thaiBaht = numberToThaiBaht(totals.netPayable);
+
+      document.getElementById('pv-subtotal').textContent = formatMoney(totals.subtotal);
+      toggleFlexRow('pv-discount-row', totals.discount > 0);
+      document.getElementById('pv-discount').textContent = `-${formatMoney(totals.discount)}`;
+
+      toggleFlexRow('pv-after-discount-row', totals.discount > 0 && (invoiceState.options.vat || invoiceState.options.wht));
+      document.getElementById('pv-after-discount').textContent = formatMoney(totals.afterDiscount);
+
+      toggleFlexRow('pv-vat-row', invoiceState.options.vat);
+      document.getElementById('pv-vat').textContent = formatMoney(totals.vat);
+
+      toggleFlexRow('pv-grand-total-row', invoiceState.options.vat || invoiceState.options.wht);
+      document.getElementById('pv-grand-total').textContent = formatMoney(totals.grandTotal);
+
+      toggleFlexRow('pv-wht-row', invoiceState.options.wht);
+      document.getElementById('pv-wht').textContent = `-${formatMoney(totals.wht)}`;
+
+      document.getElementById('pv-net-total').textContent = formatMoney(totals.netPayable);
+      document.getElementById('pv-baht-label').textContent = invoiceState.options.wht ? '(ยอดชำระสุทธิหลังหัก ณ ที่จ่าย)' : '(ยอดชำระสุทธิ)';
+      document.getElementById('pv-baht-text').textContent = `( ${thaiBaht} )`;
+
+      // ข้อมูลการชำระเงินและหมายเหตุ
+      const paymentWrap = document.getElementById('pv-payment-wrap');
+      if (invoiceState.paymentInfo?.trim()) {
+        document.getElementById('pv-payment-info').textContent = invoiceState.paymentInfo.trim();
+        paymentWrap.classList.remove('hidden');
+      } else {
+        paymentWrap.classList.add('hidden');
+      }
+
+      const noteWrap = document.getElementById('pv-note-wrap');
+      if (invoiceState.note?.trim()) {
+        document.getElementById('pv-note').textContent = invoiceState.note.trim();
+        noteWrap.classList.remove('hidden');
+      } else {
+        noteWrap.classList.add('hidden');
+      }
+
+      // อัปเดตยอดสรุปย่อฝั่งฟอร์ม
+      document.getElementById('ed-subtotal').textContent = formatMoney(totals.subtotal);
+      document.getElementById('ed-discount').textContent = `-${formatMoney(totals.discount)}`;
+      document.getElementById('ed-vat').textContent = formatMoney(totals.vat);
+      document.getElementById('ed-wht').textContent = `-${formatMoney(totals.wht)}`;
+      document.getElementById('ed-net-total').textContent = `${formatMoney(totals.netPayable)} THB`;
+      document.getElementById('ed-baht-text').textContent = `( ${thaiBaht} )`;
+
+      requestAnimationFrame(updatePreviewScale);
+    }
+
+    function toggleFlexRow(id, show) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (show) {
+        el.classList.remove('hidden');
+        el.classList.add('flex');
+      } else {
+        el.classList.add('hidden');
+        el.classList.remove('flex');
+      }
+    }
+
+    /* =========================================================================
+       5. EXPORT TO PNG, PDF (A4 HIGH-RESOLUTION) & IMPORT/EXPORT JSON
+       ========================================================================= */
+    /**
+     * แปลงเอกสาร A4 เป็น Canvas ความละเอียดสูง
+     * ใช้ html-to-image (เอนจินเรนเดอร์จริงของเบราว์เซอร์) เป็นหลักเพื่อให้ฟอนต์ไทย/อังกฤษอยู่กึ่งกลางตรงพรีวิว 100%
+     * และมี html2canvas พร้อมชดเชยระยะแนวตั้งเป็นระบบสำรองอัตโนมัติ
+     */
+    async function captureInvoiceCanvas(clone, targetHeight) {
+      if (window.htmlToImage && typeof window.htmlToImage.toCanvas === 'function') {
+        try {
+          let fontEmbedCSS = '';
+          try {
+            fontEmbedCSS = await window.htmlToImage.getFontEmbedCSS(clone);
+          } catch (fontErr) {
+            console.warn('Could not pre-embed font CSS, using browser fallback:', fontErr);
+          }
+
+          const options = {
+            width: 794,
+            height: targetHeight,
+            pixelRatio: 2,
+            backgroundColor: '#ffffff',
+            skipAutoScale: true,
+            cacheBust: false
+          };
+          if (fontEmbedCSS) options.fontEmbedCSS = fontEmbedCSS;
+
+          const canvas = await window.htmlToImage.toCanvas(clone, options);
+          if (canvas && canvas.width > 0 && canvas.height > 0) {
+            canvas.toDataURL('image/png');
+            return canvas;
+          }
+        } catch (nativeErr) {
+          console.warn('html-to-image failed, falling back to html2canvas:', nativeErr);
+        }
+      }
+
+      // ระบบสำรอง (html2canvas): ชดเชยบั๊ก baseline ของฟอนต์ผสม Jost + IBM Plex Sans Thai
+      const docEn = clone.querySelector('#pv-doc-en');
+      if (docEn) docEn.style.transform = 'translateY(-6px)';
+
+      clone.querySelectorAll('#pv-doc-meta > div').forEach((row) => {
+        row.style.transform = 'translateY(-4px)';
+      });
+
+      clone.querySelectorAll('#pv-table-header th').forEach((th) => {
+        th.style.paddingTop = '6px';
+        th.style.paddingBottom = '16px';
+      });
+
+      clone.querySelectorAll('#pv-baht-box > div').forEach((row) => {
+        row.style.transform = 'translateY(-4px)';
+      });
+
+      const netBox = clone.querySelector('#pv-net-box');
+      if (netBox) {
+        netBox.style.paddingTop = '7px';
+        netBox.style.paddingBottom = '19px';
+        netBox.querySelectorAll('span').forEach((sp) => {
+          sp.style.display = 'inline-block';
+          sp.style.transform = 'translateY(-3px)';
+        });
+      }
+
+      return await html2canvas(clone, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        width: 794,
+        height: targetHeight,
+        windowWidth: 794,
+        scrollX: 0,
+        scrollY: 0
+      });
+    }
+
+    async function exportInvoice(format) {
+      showLoading(format === 'pdf' ? 'กำลังสร้างไฟล์ PDF ขนาด A4...' : 'กำลังสร้างไฟล์รูปภาพ PNG...');
+      let cloneHost = null;
+
+      try {
+        if (document.fonts && document.fonts.ready) {
+          await document.fonts.ready;
+        }
+
+        const originalPaper = document.getElementById('invoice-paper');
+        cloneHost = document.createElement('div');
+        cloneHost.style.position = 'fixed';
+        cloneHost.style.left = '-9999px';
+        cloneHost.style.top = '0';
+        cloneHost.style.width = '794px';
+        cloneHost.style.backgroundColor = '#ffffff';
+        cloneHost.style.pointerEvents = 'none';
+        cloneHost.style.zIndex = '-1';
+
+        const clone = originalPaper.cloneNode(true);
+        clone.style.boxShadow = 'none';
+        clone.style.borderRadius = '0';
+        clone.style.margin = '0';
+        clone.style.transform = 'none';
+        clone.style.width = '794px';
+
+        // ล็อกสีพื้นหลังแถบเน้นสี หัวตาราง และกล่องยอดชำระสุทธิให้ติดครบทุกครั้ง
+        const accent = invoiceState.accentColor || '#1e293b';
+        const clonedBar = clone.querySelector('#pv-accent-bar');
+        const clonedNet = clone.querySelector('#pv-net-box');
+        if (clonedBar) clonedBar.style.backgroundColor = accent;
+        if (clonedNet) clonedNet.style.backgroundColor = accent;
+        clone.querySelectorAll('#pv-table-header th').forEach((th) => {
+          th.style.backgroundColor = accent;
+        });
+
+        cloneHost.appendChild(clone);
+        document.body.appendChild(cloneHost);
+
+        await new Promise((r) => setTimeout(r, 180));
+
+        const targetHeight = Math.max(1123, Math.ceil(clone.scrollHeight));
+        const canvas = await captureInvoiceCanvas(clone, targetHeight);
+        const safeFileName = (invoiceState.docNumber || 'invoice').replace(/[^a-zA-Z0-9ก-๙_-]/g, '_');
+
+        if (format === 'png') {
+          const link = document.createElement('a');
+          link.download = `${safeFileName}.png`;
+          link.href = canvas.toDataURL('image/png');
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          showToast('บันทึกรูปภาพ PNG เรียบร้อยแล้ว', 'success');
+        } else if (format === 'pdf') {
+          const { jsPDF } = window.jspdf;
+          const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+          const pdfWidth = 210;
+          const pdfHeight = 297;
+          const imgData = canvas.toDataURL('image/png');
+          const imgProps = pdf.getImageProperties(imgData);
+          let imgHeight = (imgProps.height * pdfWidth) / imgProps.width;
+
+          // ป้องกันการขึ้นหน้าว่างหน้า 2 จากเศษทศนิยมความสูง A4
+          if (imgHeight > pdfHeight && imgHeight - pdfHeight <= 1.5) {
+            imgHeight = pdfHeight;
+          }
+
+          let heightLeft = imgHeight;
+          let position = 0;
+
+          pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+          heightLeft -= pdfHeight;
+
+          while (heightLeft > 2) {
+            position = heightLeft - imgHeight;
+            pdf.addPage();
+            pdf.addImage(imgData, 'PNG', 0, position, pdfWidth, imgHeight);
+            heightLeft -= pdfHeight;
+          }
+
+          pdf.save(`${safeFileName}.pdf`);
+          showToast('บันทึกไฟล์ PDF (A4) เรียบร้อยแล้ว', 'success');
+        }
+      } catch (err) {
+        console.error('Export error:', err);
+        showToast('เกิดข้อผิดพลาดในการส่งออกไฟล์ กรุณาลองใหม่อีกครั้ง', 'error');
+      } finally {
+        if (cloneHost && cloneHost.parentNode) {
+          cloneHost.parentNode.removeChild(cloneHost);
+        }
+        hideLoading();
+      }
+    }
+
+    /** ดาวน์โหลดข้อมูลใบแจ้งหนี้ปัจจุบันเป็นไฟล์ .json */
+    function exportInvoiceJson() {
+      try {
+        updateStateFromForm();
+        const totals = calculateTotals(invoiceState);
+        const payload = {
+          ...JSON.parse(JSON.stringify(invoiceState)),
+          schemaVersion: 1,
+          exportedAt: new Date().toISOString(),
+          netPayable: totals.netPayable
+        };
+
+        const safeFileName = (invoiceState.docNumber || 'invoice').replace(/[^a-zA-Z0-9ก-๙_-]/g, '_');
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${safeFileName}.json`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+
+        showToast(`บันทึกไฟล์ "${safeFileName}.json" เรียบร้อยแล้ว`, 'success');
+      } catch (err) {
+        console.error('JSON export error:', err);
+        showToast('ไม่สามารถบันทึกไฟล์ .json ได้', 'error');
+      }
+    }
+
+    /** นำเข้าไฟล์ .json เพื่อเรียกข้อมูลใบแจ้งหนี้กลับมาแก้ไข */
+    function importInvoiceJson(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('Invalid JSON object');
+          }
+          if (!Array.isArray(parsed.items) && !parsed.docNumber && !parsed.issuer && !parsed.client) {
+            throw new Error('Unrecognized invoice structure');
+          }
+
+          loadInvoiceIntoEditor(parsed);
+          closeModal('history-modal');
+          showToast(`นำเข้าใบแจ้งหนี้ "${invoiceState.docNumber || file.name}" เรียบร้อยแล้ว`, 'success');
+        } catch (err) {
+          console.error('JSON import error:', err);
+          showToast('ไฟล์ .json ไม่ถูกต้อง หรือไม่ใช่ไฟล์ข้อมูลจากระบบใบแจ้งหนี้นี้', 'error');
+        } finally {
+          event.target.value = '';
+        }
+      };
+      reader.onerror = () => {
+        showToast('ไม่สามารถอ่านไฟล์ที่เลือกได้ กรุณาลองใหม่อีกครั้ง', 'error');
+        event.target.value = '';
+      };
+      reader.readAsText(file, 'UTF-8');
+    }
+
+    /** ตรวจสอบและโหลดออบเจกต์ใบแจ้งหนี้เข้าสู่ตัวแก้ไข */
+    function loadInvoiceIntoEditor(data) {
+      const base = createDefaultInvoice();
+      const normalizedItems = Array.isArray(data.items) && data.items.length > 0
+        ? data.items.map((item) => ({
+            description: typeof item?.description === 'string' ? item.description : '',
+            qty: parseFloat(item?.qty) || 0,
+            unit: typeof item?.unit === 'string' ? item.unit : 'งาน',
+            price: parseFloat(item?.price) || 0
+          }))
+        : [{ description: '', qty: 1, unit: 'งาน', price: 0 }];
+
+      invoiceState = {
+        ...base,
+        ...data,
+        id: data.id || base.id,
+        driveFileId: data.driveFileId || null,
+        issuer: { ...base.issuer, ...(data.issuer || {}) },
+        client: { ...base.client, ...(data.client || {}) },
+        options: {
+          wht: Boolean(data.options?.wht),
+          vat: Boolean(data.options?.vat),
+          discount: parseFloat(data.options?.discount) || 0
+        },
+        items: normalizedItems
+      };
+
+      populateFormFromState();
+    }
+
+    /* =========================================================================
+       6. LOCAL STORAGE & HISTORY MANAGEMENT
+       ========================================================================= */
+    function getLocalHistory() {
+      try {
+        const list = JSON.parse(localStorage.getItem(STORAGE_KEYS.HISTORY) || '[]');
+        return Array.isArray(list) ? list : [];
+      } catch (err) {
+        return [];
+      }
+    }
+
+    function setLocalHistory(list) {
+      localStorage.setItem(STORAGE_KEYS.HISTORY, JSON.stringify(list));
+      updateHistoryBadge();
+    }
+
+    function updateHistoryBadge() {
+      const badge = document.getElementById('history-count-badge');
+      if (!badge) return;
+      const count = getLocalHistory().length;
+      if (count > 0) {
+        badge.textContent = count > 99 ? '99+' : String(count);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    function saveDefaultsToLocal() {
+      try {
+        updateStateFromForm();
+        const defaults = {
+          accentColor: invoiceState.accentColor,
+          logoDataUrl: invoiceState.logoDataUrl,
+          issuer: invoiceState.issuer,
+          paymentInfo: invoiceState.paymentInfo,
+          note: invoiceState.note
+        };
+        localStorage.setItem(STORAGE_KEYS.DEFAULTS, JSON.stringify(defaults));
+        showToast('บันทึกข้อมูลผู้ขาย สีธีม และโลโก้เป็นค่าเริ่มต้นแล้ว', 'success');
+      } catch (err) {
+        showToast('ไม่สามารถบันทึกค่าเริ่มต้นได้ (โลโก้อาจมีขนาดใหญ่เกินไป)', 'error');
+      }
+    }
+
+    async function saveCurrentInvoice() {
+      updateStateFromForm();
+      const totals = calculateTotals(invoiceState);
+      const record = {
+        ...JSON.parse(JSON.stringify(invoiceState)),
+        netPayable: totals.netPayable,
+        updatedAt: new Date().toISOString()
+      };
+
+      try {
+        // บันทึกลง LocalStorage
+        const history = getLocalHistory();
+        const existingIndex = history.findIndex((item) => item.id === record.id);
+        if (existingIndex >= 0) {
+          history[existingIndex] = record;
+        } else {
+          history.unshift(record);
+        }
+        setLocalHistory(history);
+
+        // หากเชื่อมต่อ Google Drive อยู่ ให้ซิงค์ขึ้นอัตโนมัติ
+        if (driveAccessToken) {
+          showLoading('กำลังบันทึกลง Google Drive...');
+          try {
+            const fileId = await uploadInvoiceToDrive(record);
+            invoiceState.driveFileId = fileId;
+            record.driveFileId = fileId;
+            const refreshed = getLocalHistory().map((item) => (item.id === record.id ? record : item));
+            setLocalHistory(refreshed);
+            showToast(`บันทึก "${record.docNumber}" ลงเครื่องและ Google Drive แล้ว`, 'success');
+          } catch (driveErr) {
+            console.error('Drive save error:', driveErr);
+            showToast(`บันทึกในเครื่องแล้ว แต่ซิงค์ Google Drive ไม่สำเร็จ`, 'warning');
+          } finally {
+            hideLoading();
+          }
+        } else {
+          showToast(`บันทึก "${record.docNumber}" ในประวัติเรียบร้อยแล้ว`, 'success');
+        }
+      } catch (err) {
+        console.error('Local save error:', err);
+        showToast('พื้นที่จัดเก็บในเบราว์เซอร์เต็ม ลองบันทึกเป็นไฟล์ .JSON แทน', 'error');
+      }
+    }
+
+    function confirmNewInvoice() {
+      openConfirmModal(
+        'สร้างใบแจ้งหนี้ฉบับใหม่?',
+        'ข้อมูลที่ยังไม่ได้บันทึกในหน้าปัจจุบันจะถูกแทนที่ด้วยใบแจ้งหนี้ใหม่ (ค่าผู้ขายและธีมที่จำไว้จะยังอยู่)',
+        'สร้างใหม่',
+        () => {
+          invoiceState = createDefaultInvoice();
+          populateFormFromState();
+          showToast('สร้างใบแจ้งหนี้ฉบับใหม่แล้ว', 'info');
+        }
+      );
+    }
+
+    function openHistoryModal() {
+      openModal('history-modal');
+      switchHistoryTab(activeHistoryTab);
+    }
+
+    function switchHistoryTab(tab) {
+      activeHistoryTab = tab;
+      const btnLocal = document.getElementById('history-tab-local');
+      const btnDrive = document.getElementById('history-tab-drive');
+      const refreshBtn = document.getElementById('drive-sync-refresh-btn');
+
+      if (tab === 'drive') {
+        btnDrive.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-xs transition flex items-center gap-1.5';
+        btnLocal.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+        if (driveAccessToken) {
+          refreshBtn.classList.remove('hidden');
+          refreshBtn.classList.add('flex');
+          loadDriveInvoices(false);
+        } else {
+          refreshBtn.classList.add('hidden');
+          refreshBtn.classList.remove('flex');
+          renderHistoryList();
+        }
+      } else {
+        btnLocal.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-xs transition';
+        btnDrive.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition flex items-center gap-1.5';
+        refreshBtn.classList.add('hidden');
+        refreshBtn.classList.remove('flex');
+        renderHistoryList();
+      }
+      refreshIcons();
+    }
+
+    function renderHistoryList() {
+      const container = document.getElementById('history-list-container');
+      const query = (document.getElementById('history-search')?.value || '').trim().toLowerCase();
+      if (!container) return;
+
+      if (activeHistoryTab === 'drive') {
+        if (!driveAccessToken) {
+          container.innerHTML = `
+            <div class="text-center py-12 space-y-3">
+              <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+                <i data-lucide="hard-drive" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <p class="text-sm font-semibold text-slate-800">ยังไม่ได้เชื่อมต่อ Google Drive</p>
+                <p class="text-xs text-slate-500 mt-1">เชื่อมต่อเพื่อเรียกดูและซิงค์ไฟล์ใบแจ้งหนี้จากทุกอุปกรณ์</p>
+              </div>
+              <button type="button" onclick="closeModal('history-modal'); openModal('drive-modal');"
+                class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition">
+                ตั้งค่าการเชื่อมต่อ Google Drive
+              </button>
+            </div>
+          `;
+          refreshIcons();
+          return;
+        }
+
+        const filteredDrive = driveInvoicesCache.filter((file) =>
+          (file.name || '').toLowerCase().includes(query)
+        );
+
+        if (filteredDrive.length === 0) {
+          container.innerHTML = `
+            <div class="text-center py-12 text-slate-400 text-sm">
+              ไม่พบไฟล์ใบแจ้งหนี้ในโฟลเดอร์ ${DRIVE_FOLDER_NAME}
+            </div>
+          `;
+          return;
+        }
+
+        container.innerHTML = filteredDrive.map((file) => `
+          <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/30 transition">
+            <div class="min-w-0">
+              <p class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(file.name.replace(/\.json$/i, ''))}</p>
+              <p class="text-xs text-slate-500 mt-0.5">อัปเดตล่าสุด: ${new Date(file.modifiedTime).toLocaleString('th-TH')}</p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="openDriveInvoice('${escapeHtml(file.id)}')"
+                class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium transition">
+                เปิดดู
+              </button>
+              <button type="button" onclick="confirmDeleteDriveInvoice('${escapeHtml(file.id)}', '${escapeHtml(file.name)}')"
+                class="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 transition" title="ลบจาก Google Drive">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+        `).join('');
+        refreshIcons();
+        return;
+      }
+
+      // Local History
+      const history = getLocalHistory().filter((item) => {
+        if (!query) return true;
+        return (
+          (item.docNumber || '').toLowerCase().includes(query) ||
+          (item.client?.name || '').toLowerCase().includes(query)
+        );
+      });
+
+      if (history.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-12 text-slate-400 text-sm">
+            ยังไม่มีประวัติใบแจ้งหนี้ในเครื่อง กดปุ่ม <strong>"บันทึก"</strong> ด้านบนเพื่อจัดเก็บ
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = history.map((item) => {
+        const totals = calculateTotals(item);
+        const syncedBadge = item.driveFileId
+          ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-medium"><i data-lucide="cloud-check" class="w-3 h-3"></i>Drive</span>`
+          : '';
+        return `
+          <div class="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 hover:border-indigo-300 hover:bg-indigo-50/20 transition">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color: ${escapeHtml(item.accentColor || '#1e293b')}"></span>
+                <p class="text-sm font-bold text-slate-900">${escapeHtml(item.docNumber || 'ไม่ระบุเลขที่')}</p>
+                ${syncedBadge}
+              </div>
+              <p class="text-xs text-slate-600 truncate mt-0.5">${escapeHtml(item.client?.name || '-')}</p>
+              <p class="text-[11px] text-slate-400 mt-0.5">วันที่ ${formatThaiDate(item.docDate)} • สุทธิ <strong class="text-slate-700">${formatMoney(totals.netPayable)} บาท</strong></p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="openLocalInvoice('${escapeHtml(item.id)}')"
+                class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium transition">
+                เปิดแก้ไข
+              </button>
+              <button type="button" onclick="confirmDeleteLocalInvoice('${escapeHtml(item.id)}', '${escapeHtml(item.docNumber || '')}')"
+                class="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 transition" title="ลบออกจากประวัติ">
+                <i data-lucide="trash-2" class="w-4 h-4"></i>
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      refreshIcons();
+    }
+
+    function openLocalInvoice(id) {
+      const found = getLocalHistory().find((item) => item.id === id);
+      if (!found) {
+        showToast('ไม่พบใบแจ้งหนี้ที่เลือก', 'error');
+        return;
+      }
+      loadInvoiceIntoEditor(JSON.parse(JSON.stringify(found)));
+      closeModal('history-modal');
+      showToast(`เปิดใบแจ้งหนี้ "${found.docNumber}" แล้ว`, 'success');
+    }
+
+    function confirmDeleteLocalInvoice(id, docNumber) {
+      openConfirmModal(
+        'ลบใบแจ้งหนี้ออกจากเครื่อง?',
+        `คุณต้องการลบประวัติใบแจ้งหนี้ "${docNumber || id}" ออกจากเบราว์เซอร์นี้ใช่หรือไม่`,
+        'ลบข้อมูล',
+        () => {
+          const updated = getLocalHistory().filter((item) => item.id !== id);
+          setLocalHistory(updated);
+          renderHistoryList();
+          showToast('ลบประวัติใบแจ้งหนี้แล้ว', 'info');
+        }
+      );
+    }
+
+    /* =========================================================================
+       7. GOOGLE DRIVE INTEGRATION (OAUTH 2.0 + DRIVE REST API V3)
+       ========================================================================= */
+    function updateDriveStatusUI() {
+      const dot = document.getElementById('drive-status-dot');
+      const text = document.getElementById('drive-status-text');
+      const connectedPanel = document.getElementById('drive-connected-panel');
+      const disconnectedPanel = document.getElementById('drive-disconnected-panel');
+
+      if (driveAccessToken) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500 shrink-0';
+        text.textContent = 'เชื่อมต่อแล้ว';
+        connectedPanel.classList.remove('hidden');
+        disconnectedPanel.classList.add('hidden');
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-slate-300 shrink-0';
+        text.textContent = 'Google Drive';
+        connectedPanel.classList.add('hidden');
+        disconnectedPanel.classList.remove('hidden');
+      }
+      refreshIcons();
+    }
+
+    function connectGoogleDrive() {
+      const clientId = document.getElementById('drive-client-id-input').value.trim();
+      if (!clientId) {
+        showToast('กรุณากรอก Google OAuth 2.0 Client ID ก่อนเชื่อมต่อ', 'warning');
+        return;
+      }
+      if (!window.google || !google.accounts || !google.accounts.oauth2) {
+        showToast('กำลังโหลด Google Identity Services กรุณารอสักครู่แล้วลองใหม่', 'warning');
+        return;
+      }
+
+      localStorage.setItem(STORAGE_KEYS.DRIVE_CLIENT_ID, clientId);
+
+      try {
+        driveTokenClient = google.accounts.oauth2.initTokenClient({
+          client_id: clientId,
+          scope: DRIVE_SCOPE,
+          callback: async (response) => {
+            if (response.error) {
+              showToast(`เชื่อมต่อ Google Drive ไม่สำเร็จ: ${response.error}`, 'error');
+              return;
+            }
+            driveAccessToken = response.access_token;
+            driveFolderId = null;
+            updateDriveStatusUI();
+            try {
+              showLoading('กำลังเตรียมโฟลเดอร์บน Google Drive...');
+              await ensureDriveFolder();
+              showToast('เชื่อมต่อ Google Drive สำเร็จแล้ว', 'success');
+            } catch (err) {
+              console.error(err);
+              showToast('เชื่อมต่อสำเร็จ แต่ไม่สามารถเข้าถึงโฟลเดอร์ได้', 'warning');
+            } finally {
+              hideLoading();
+            }
+          }
+        });
+        driveTokenClient.requestAccessToken({ prompt: 'consent' });
+      } catch (err) {
+        console.error('OAuth init error:', err);
+        showToast('Client ID ไม่ถูกต้อง หรือไม่สามารถเปิดหน้าต่างเข้าสู่ระบบได้', 'error');
+      }
+    }
+
+    function disconnectGoogleDrive() {
+      if (driveAccessToken && window.google?.accounts?.oauth2) {
+        google.accounts.oauth2.revoke(driveAccessToken, () => {});
+      }
+      driveAccessToken = null;
+      driveFolderId = null;
+      driveInvoicesCache = [];
+      updateDriveStatusUI();
+      renderHistoryList();
+      showToast('ยกเลิกการเชื่อมต่อ Google Drive แล้ว', 'info');
+    }
+
+    async function driveFetch(url, options = {}) {
+      if (!driveAccessToken) throw new Error('Not authenticated');
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          Authorization: `Bearer ${driveAccessToken}`,
+          ...(options.headers || {})
+        }
+      });
+      if (res.status === 401) {
+        driveAccessToken = null;
+        updateDriveStatusUI();
+        throw new Error('Google Drive session expired');
+      }
+      if (!res.ok) {
+        const errText = await res.text();
+        throw new Error(errText || `HTTP ${res.status}`);
+      }
+      return res;
+    }
+
+    async function ensureDriveFolder() {
+      if (driveFolderId) return driveFolderId;
+      const q = encodeURIComponent(`name='${DRIVE_FOLDER_NAME}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+      const res = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)`);
+      const data = await res.json();
+      if (data.files && data.files.length > 0) {
+        driveFolderId = data.files[0].id;
+        return driveFolderId;
+      }
+
+      const createRes = await driveFetch('https://www.googleapis.com/drive/v3/files', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: DRIVE_FOLDER_NAME,
+          mimeType: 'application/vnd.google-apps.folder'
+        })
+      });
+      const created = await createRes.json();
+      driveFolderId = created.id;
+      return driveFolderId;
+    }
+
+    async function uploadInvoiceToDrive(record) {
+      const folderId = await ensureDriveFolder();
+      const safeDoc = (record.docNumber || record.id).replace(/[^a-zA-Z0-9ก-๙_-]/g, '_');
+      const safeClient = (record.client?.name || '').trim().slice(0, 28).replace(/[^a-zA-Z0-9ก-๙_-]/g, '_');
+      const fileName = safeClient ? `${safeDoc}_${safeClient}.json` : `${safeDoc}.json`;
+
+      const metadata = {
+        name: fileName,
+        mimeType: 'application/json',
+        ...(record.driveFileId ? {} : { parents: [folderId] })
+      };
+
+      const boundary = '-------thai_invoice_studio_boundary';
+      const body =
+        `--${boundary}\r\n` +
+        `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+        `${JSON.stringify(metadata)}\r\n` +
+        `--${boundary}\r\n` +
+        `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+        `${JSON.stringify(record, null, 2)}\r\n` +
+        `--${boundary}--`;
+
+      const endpoint = record.driveFileId
+        ? `https://www.googleapis.com/upload/drive/v3/files/${record.driveFileId}?uploadType=multipart&fields=id`
+        : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id';
+
+      const res = await driveFetch(endpoint, {
+        method: record.driveFileId ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': `multipart/related; boundary="${boundary}"` },
+        body
+      });
+      const data = await res.json();
+      return data.id;
+    }
+
+    async function loadDriveInvoices(forceToast = false) {
+      if (!driveAccessToken) return;
+      const container = document.getElementById('history-list-container');
+      if (container) {
+        container.innerHTML = `<div class="text-center py-12 text-slate-500 text-sm">กำลังโหลดข้อมูลจาก Google Drive...</div>`;
+      }
+      try {
+        const folderId = await ensureDriveFolder();
+        const q = encodeURIComponent(`'${folderId}' in parents and mimeType='application/json' and trashed=false`);
+        const res = await driveFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=modifiedTime desc&fields=files(id,name,modifiedTime)`);
+        const data = await res.json();
+        driveInvoicesCache = data.files || [];
+        renderHistoryList();
+        if (forceToast) showToast('อัปเดตรายการจาก Google Drive แล้ว', 'success');
+      } catch (err) {
+        console.error('Load Drive error:', err);
+        showToast('ไม่สามารถดึงข้อมูลจาก Google Drive ได้', 'error');
+        renderHistoryList();
+      }
+    }
+
+    async function openDriveInvoice(fileId) {
+      showLoading('กำลังดาวน์โหลดใบแจ้งหนี้จาก Google Drive...');
+      try {
+        const res = await driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`);
+        const parsed = await res.json();
+        parsed.driveFileId = fileId;
+        loadInvoiceIntoEditor(parsed);
+        closeModal('history-modal');
+        showToast(`เปิดใบแจ้งหนี้ "${parsed.docNumber || 'จาก Drive'}" แล้ว`, 'success');
+      } catch (err) {
+        console.error('Open Drive invoice error:', err);
+        showToast('ไม่สามารถเปิดไฟล์นี้จาก Google Drive ได้', 'error');
+      } finally {
+        hideLoading();
+      }
+    }
+
+    function confirmDeleteDriveInvoice(fileId, fileName) {
+      openConfirmModal(
+        'ลบไฟล์จาก Google Drive?',
+        `คุณต้องการลบไฟล์ "${fileName}" ออกจากโฟลเดอร์ ${DRIVE_FOLDER_NAME} บน Google Drive ใช่หรือไม่`,
+        'ลบไฟล์',
+        async () => {
+          showLoading('กำลังลบไฟล์จาก Google Drive...');
+          try {
+            await driveFetch(`https://www.googleapis.com/drive/v3/files/${fileId}`, { method: 'DELETE' });
+            driveInvoicesCache = driveInvoicesCache.filter((f) => f.id !== fileId);
+            const updatedLocal = getLocalHistory().map((item) =>
+              item.driveFileId === fileId ? { ...item, driveFileId: null } : item
+            );
+            setLocalHistory(updatedLocal);
+            renderHistoryList();
+            showToast('ลบไฟล์จาก Google Drive แล้ว', 'info');
+          } catch (err) {
+            console.error('Delete Drive error:', err);
+            showToast('ไม่สามารถลบไฟล์จาก Google Drive ได้', 'error');
+          } finally {
+            hideLoading();
+          }
+        }
+      );
+    }
+
+    async function syncAllLocalToDrive() {
+      if (!driveAccessToken) return;
+      const history = getLocalHistory();
+      if (history.length === 0) {
+        showToast('ยังไม่มีประวัติใบแจ้งหนี้ในเครื่องให้ซิงค์', 'info');
+        return;
+      }
+      showLoading(`กำลังซิงค์ใบแจ้งหนี้ ${history.length} รายการขึ้น Google Drive...`);
+      let successCount = 0;
+      try {
+        for (let i = 0; i < history.length; i++) {
+          const fileId = await uploadInvoiceToDrive(history[i]);
+          history[i].driveFileId = fileId;
+          if (invoiceState.id === history[i].id) {
+            invoiceState.driveFileId = fileId;
+          }
+          successCount++;
+        }
+        setLocalHistory(history);
+        showToast(`ซิงค์ขึ้น Google Drive สำเร็จ ${successCount} รายการ`, 'success');
+      } catch (err) {
+        console.error('Bulk sync error:', err);
+        showToast(`ซิงค์สำเร็จ ${successCount}/${history.length} รายการ`, 'warning');
+      } finally {
+        hideLoading();
+      }
+    }
+
+    /* =========================================================================
+       8. INITIALIZATION
+       ========================================================================= */
+    window.addEventListener('DOMContentLoaded', () => {
+      // ผูกปุ่มยืนยันของ Confirm Modal
+      document.getElementById('confirm-modal-ok-btn').addEventListener('click', () => {
+        const action = pendingConfirmAction;
+        closeConfirmModal();
+        if (typeof action === 'function') action();
+      });
+
+      // ปิด Modal เมื่อคลิกพื้นหลัง
+      ['history-modal', 'drive-modal', 'confirm-modal'].forEach((id) => {
+        const modal = document.getElementById(id);
+        modal.addEventListener('click', (e) => {
+          if (e.target === modal) {
+            if (id === 'confirm-modal') closeConfirmModal();
+            else closeModal(id);
+          }
+        });
+      });
+
+      // โหลด Client ID ของ Google Drive ที่เคยบันทึกไว้
+      const savedClientId = localStorage.getItem(STORAGE_KEYS.DRIVE_CLIENT_ID) || '';
+      const clientIdInput = document.getElementById('drive-client-id-input');
+      if (clientIdInput) clientIdInput.value = savedClientId;
+
+      // เริ่มต้นข้อมูลใบแจ้งหนี้และเรนเดอร์
+      invoiceState = createDefaultInvoice();
+      populateFormFromState();
+      updateHistoryBadge();
+      updateDriveStatusUI();
+      refreshIcons();
+
+      // ติดตามการเปลี่ยนขนาดหน้าจอเพื่อปรับสเกลกระดาษ A4 อัตโนมัติ
+      window.addEventListener('resize', updatePreviewScale);
+      if (window.ResizeObserver) {
+        const viewport = document.getElementById('preview-viewport');
+        if (viewport) {
+          new ResizeObserver(updatePreviewScale).observe(viewport);
+        }
+      }
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(updatePreviewScale);
+      }
+    });
+  </script>
+</body>
+</html>
